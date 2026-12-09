@@ -1,12 +1,17 @@
 # AI Operating System (AI-OS)
 
-AI-OS is an evidence-grounded workflow platform that synthesizes fragmented information — project notes, team signals, candidate briefs, meeting prep — into structured output where every item cites its source file and line. An LLM router dispatches each request to one of four LangGraph domain workflows; every workflow validates its own grounding and falls back to a deterministic path when the model fails.
+[![CI](https://github.com/ramirez-ai-labs/ai-operating-system/actions/workflows/ci.yml/badge.svg)](https://github.com/ramirez-ai-labs/ai-operating-system/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**Every output item cites the source file and line it came from: 22/22 domain eval cases pass on keyword and semantic retrieval and 19/19 with live Claude, and it runs with no API keys.**
+
+AI-OS is an evidence-grounded workflow platform that synthesizes fragmented information (project notes, team signals, candidate briefs, meeting prep) into structured output where every item cites its source file and line. An LLM router dispatches each request to one of four LangGraph domain workflows; every workflow validates its own grounding and falls back to a deterministic path when the model fails.
 
 Four workflow domains share a common architecture: a routing layer that classifies incoming requests and dispatches them to the right domain graph, a retrieval layer that pulls relevant evidence from local markdown files or a semantic vector store, a synthesis layer that produces structured output with mandatory source citations, and a validation layer that enforces grounding before any response reaches the API.
 
 ---
 
-**Recruiter / hiring manager walkthrough:** [SHOWCASE.md](SHOWCASE.md) — use cases, domain walkthroughs with live curl examples, and the engineering decisions behind the system.
+**Recruiter / hiring manager walkthrough:** [SHOWCASE.md](SHOWCASE.md): use cases, domain walkthroughs with live curl examples, and the engineering decisions behind the system.
 
 ---
 
@@ -75,9 +80,9 @@ Every item points at a real line in `data/local_only/`, and the supervisor re-ch
 
 ## Why this matters
 
-Production AI deployment fails in predictable ways: hallucinated content with no citation trail, model paths that break silently when the LLM is unavailable, no way to measure whether synthesis quality regresses as the system evolves, and observability that requires code changes to turn on or off. AI-OS is designed to address all four at the architecture level — not as afterthoughts, but as invariants.
+Production AI deployment fails in predictable ways: hallucinated content with no citation trail, model paths that break silently when the LLM is unavailable, no way to measure whether synthesis quality regresses as the system evolves, and observability that requires code changes to turn on or off. AI-OS is designed to address all four at the architecture level, as invariants rather than afterthoughts.
 
-Evidence grounding is enforced at the schema level via forced tool use: every output item must carry a `source` filename and `line_number`. No response path returns an uncited item. That includes the model-directed MCP tool loop, which must finish through a forced submit tool whose items are validated against the exact lines the model read. Deterministic fallback is always available — if model synthesis fails or no API key is present, the system produces grounded output from keyword extraction with no silent degradation. CI runs the 22 domain eval cases on the keyword retrieval path and the 19-case routing/planning set on every PR; semantic (ChromaDB) and live-Claude results are run on demand and committed. Observability is opt-in by environment variable: setting `LANGSMITH_TRACING=true` emits node-level traces across all four domain graphs with no code changes.
+Evidence grounding is enforced at the schema level via forced tool use: every output item must carry a `source` filename and `line_number`. No response path returns an uncited item. That includes the model-directed MCP tool loop, which must finish through a forced submit tool whose items are validated against the exact lines the model read. Deterministic fallback is always available: if model synthesis fails or no API key is present, the system produces grounded output from keyword extraction with no silent degradation. CI runs the 22 domain eval cases on the keyword retrieval path and the 19-case routing/planning set on every PR; semantic (ChromaDB) and live-Claude results are run on demand and committed. Observability is opt-in by environment variable: setting `LANGSMITH_TRACING=true` emits node-level traces across all four domain graphs with no code changes.
 
 ---
 
@@ -100,17 +105,17 @@ Evidence grounding is enforced at the schema level via forced tool use: every ou
 | LLM routing across domains | Chief of Staff router (local Ollama classification, keyword fallback) + 4 domain LangGraph graphs |
 | Domain registry as tool definitions | `packages/shared/domains/`: one `DomainSpec` per domain drives the router prompt, API routes, and MCP tools; model-facing input schemas exclude provider/model/fallback settings; snapshot-tested |
 | In-process MCP tool loop | `packages/shared/mcp/filesystem_server.py` + `orchestrator_integration.py` |
-| Standalone MCP server | `apps/mcp/server.py` — all 4 domains as MCP tools |
+| Standalone MCP server | `apps/mcp/server.py`: all 4 domains as MCP tools |
 | Schema-enforced evidence grounding | Forced tool use with required `source` + `line_number` fields |
 | Provider abstraction | `base.py` interface; `claude.py` / `ollama.py` / `grounding.py` implementations |
 | Pluggable retrieval backend | Keyword (`local_files.py`) or semantic (`chroma.py`) via env var |
 | Two-stage agent pipeline | `ResearcherAgent → WriterAgent` with structured handoff contract |
 | LLM evaluation framework | 22 domain cases across 3 retrieval paths + 19 routing/planning cases, committed results, CI-gated |
-| Node-level observability | LangSmith `@traceable` on all 4 domain graphs — silent no-op without config |
+| Node-level observability | LangSmith `@traceable` on all 4 domain graphs; a silent no-op without config |
 | Operator UI | Next.js frontend (`apps/web`) with per-domain tabs, an Auto tab for `/orchestrate`, and a Plan tab for `/plan`; type-checked and built in CI |
 | Prompt caching + cost visibility | `cache_read_input_tokens` / `cache_creation_input_tokens` in every `WorkflowTrace` |
 
-The architecture is designed to be adapted. The provider layer, the in-process filesystem tool loop, and the standalone MCP server are all swappable — designed for the kind of environment customization that enterprise AI work requires.
+The architecture is designed to be adapted. The provider layer, the in-process filesystem tool loop, and the standalone MCP server are all swappable, designed for the kind of environment customization that enterprise AI work requires.
 
 ---
 
@@ -161,13 +166,13 @@ The last group ("Help me get ready for my conversation with Priya about her prom
 
 ## Architecture
 
-The system has three independently configurable layers: routing, retrieval, and synthesis. Swapping any layer — routing model, retrieval backend, synthesis provider — requires a single field change, not a workflow rewrite.
+The system has three independently configurable layers: routing, retrieval, and synthesis. Swapping any layer (routing model, retrieval backend, synthesis provider) requires a single field change, not a workflow rewrite.
 
-**Routing** — The Chief of Staff router classifies each request using a local LLM with a compact one-token classification prompt (`director_os`, `brand_os`, `interview_os`, `one_on_one_os`). When the local model is unreachable, it falls back to keyword rules automatically. Routing decisions don't need reasoning depth — they need to be fast, free, and zero-data-egress. A cloud LLM call on a classification task that returns one word is waste.
+**Routing.** The Chief of Staff router classifies each request using a local LLM with a compact one-token classification prompt (`director_os`, `brand_os`, `interview_os`, `one_on_one_os`). When the local model is unreachable, it falls back to keyword rules automatically. Routing decisions don't need reasoning depth; they need to be fast, free, and zero-data-egress. A cloud LLM call on a classification task that returns one word is waste.
 
-**Retrieval** — Two backends share a common interface. The keyword backend (`local_files.py`) does BM25-style scoring with no external dependencies — it runs in CI with no services required. The semantic backend (`chroma.py`) uses ChromaDB with `nomic-embed-text` embeddings via Ollama for richer recall. The backend selector reads `RETRIEVAL_BACKEND` from the environment and switches automatically. If the Chroma index is absent, it falls through to keyword retrieval.
+**Retrieval.** Two backends share a common interface. The keyword backend (`local_files.py`) does BM25-style scoring with no external dependencies, so it runs in CI with no services required. The semantic backend (`chroma.py`) uses ChromaDB with `nomic-embed-text` embeddings via Ollama for richer recall. The backend selector reads `RETRIEVAL_BACKEND` from the environment and switches automatically. If the Chroma index is absent, it falls through to keyword retrieval.
 
-**Synthesis** — Each domain runs as a compiled LangGraph `StateGraph` with typed state. Director OS nodes: `retrieve_evidence → build_draft → assemble_response → validate_response`; the other three domains combine drafting and assembly into a single `build_response` node. A conditional edge after `validate_response` sends failed model output to the deterministic path when `fallback_to_deterministic=True`. The provider abstraction means switching synthesis providers is a single field on the request — no workflow logic changes.
+**Synthesis.** Each domain runs as a compiled LangGraph `StateGraph` with typed state. Director OS nodes: `retrieve_evidence → build_draft → assemble_response → validate_response`; the other three domains combine drafting and assembly into a single `build_response` node. A conditional edge after `validate_response` sends failed model output to the deterministic path when `fallback_to_deterministic=True`. The provider abstraction means switching synthesis providers is a single field on the request; no workflow logic changes.
 
 ```mermaid
 flowchart TB
@@ -221,9 +226,9 @@ flowchart TB
 
 **Evaluation tests failure modes, not just happy paths.** Each domain's eval suite includes cases for: baseline grounding pass, multi-file retrieval, provider failure (`_FailingProvider`), weak output / empty sections (`_WeakProvider`), and unsupported claims that cite wrong evidence (`_UnsupportedClaimProvider`). All three retrieval paths are CI-gated before merge.
 
-**Multi-agent pipeline via information narrowing.** The `ResearcherAgent → WriterAgent` pipeline is not two models chatting. The researcher produces a structured `ResearchSynthesis` object via tool use. The writer receives only that object — not raw evidence. The writer can rephrase and reformat; it cannot introduce information the researcher didn't extract. Hallucination surface is bounded to the reformatting step.
+**Multi-agent pipeline via information narrowing.** The `ResearcherAgent → WriterAgent` pipeline is not two models chatting. The researcher produces a structured `ResearchSynthesis` object via tool use. The writer receives only that object, not raw evidence. The writer can rephrase and reformat; it cannot introduce information the researcher didn't extract. Hallucination surface is bounded to the reformatting step.
 
-**Prompt caching on the evidence block.** The evidence block is marked with `cache_control: {"type": "ephemeral"}` on every synthesis call. On repeated queries against the same document set — the normal usage pattern — the LLM reuses the cached KV representation. Savings surface in every `WorkflowTrace` via `cache_read_input_tokens` and `cache_creation_input_tokens`.
+**Prompt caching on the evidence block.** The evidence block is marked with `cache_control: {"type": "ephemeral"}` on every synthesis call. On repeated queries against the same document set (the normal usage pattern), the LLM reuses the cached KV representation. Savings surface in every `WorkflowTrace` via `cache_read_input_tokens` and `cache_creation_input_tokens`.
 
 ---
 
@@ -255,7 +260,7 @@ Two browser UIs sit on the API:
 > **Sample data is synthetic.** The 1:1 meeting notes, project updates, and interview materials under `data/local_only/` (`one_on_one/`, `projects/`, `interviews/`) are fictional and were written for demos and evals. The people, team members, and candidates named in them are invented and do not refer to real colleagues.
 
 ```bash
-# Run all local evals — no API key required
+# Run all local evals (no API key required)
 python scripts/run_director_os_evals.py
 python scripts/run_brand_os_evals.py
 python scripts/run_interview_os_evals.py
@@ -269,10 +274,10 @@ pytest tests/ -v
 
 ## Working with Claude
 
-Set `ANTHROPIC_API_KEY` in `.env`. The Claude provider activates automatically — no code changes required.
+Set `ANTHROPIC_API_KEY` in `.env`. The Claude provider activates automatically; no code changes required.
 
 ```bash
-# Director OS — weekly update with Claude
+# Director OS: weekly update with Claude
 curl -X POST http://127.0.0.1:8000/director-os/weekly-update \
   -H "Content-Type: application/json" \
   -d '{
@@ -316,9 +321,9 @@ Without an API key the Claude call fails and the workflow returns its determinis
 
 Two MCP integration patterns:
 
-**In-process tool loop** — When `use_mcp=True` on `/orchestrate`, the LLM calls `list_files`, `read_file`, and `search_content` tools autonomously. The orchestrator executes each call, appends the result to the message history, and continues until the model calls `submit_grounded_synthesis`. No pre-selected evidence — the model decides what to read — but it cannot finish with free text: every round forces a tool call, `read_file` numbers each line, and each submitted item must cite a `source` and `line_number` the tools actually served and match that line's text. A synthesis that fails is dropped (`trace.mcp_fallback_reason` says why) and the deterministic workflow result is returned instead.
+**In-process tool loop.** When `use_mcp=True` on `/orchestrate`, the LLM calls `list_files`, `read_file`, and `search_content` tools autonomously. The orchestrator executes each call, appends the result to the message history, and continues until the model calls `submit_grounded_synthesis`. No pre-selected evidence: the model decides what to read, but it cannot finish with free text: every round forces a tool call, `read_file` numbers each line, and each submitted item must cite a `source` and `line_number` the tools actually served and match that line's text. A synthesis that fails is dropped (`trace.mcp_fallback_reason` says why) and the deterministic workflow result is returned instead.
 
-**Standalone MCP server** — `apps/mcp/server.py` exports all four domain workflows as MCP tools (`director_os_weekly_update`, `brand_os_content_draft`, `interview_os_brief`, `one_on_one_os_brief`) for Claude Desktop or Claude Code. Claude Code picks up the server from the repo's `.mcp.json`; for Claude Desktop, copy the same `mcpServers` entry into its config file. All four workflows are then available as tool calls without touching the HTTP API.
+**Standalone MCP server.** `apps/mcp/server.py` exports all four domain workflows as MCP tools (`director_os_weekly_update`, `brand_os_content_draft`, `interview_os_brief`, `one_on_one_os_brief`) for Claude Desktop or Claude Code. Claude Code picks up the server from the repo's `.mcp.json`; for Claude Desktop, copy the same `mcpServers` entry into its config file. All four workflows are then available as tool calls without touching the HTTP API.
 
 | Tool | Description |
 |---|---|
@@ -359,7 +364,7 @@ python scripts/run_director_os_evals.py --langsmith
 
 ## LangSmith observability
 
-All four domain graphs emit node-level traces to LangSmith when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are set. Every `graph.invoke()` call is wrapped with `get_langsmith_tracing_context()` and each graph node carries a `@traceable` decorator — full input/output visibility at every step with no extra instrumentation code.
+All four domain graphs emit node-level traces to LangSmith when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are set. Every `graph.invoke()` call is wrapped with `get_langsmith_tracing_context()` and each graph node carries a `@traceable` decorator, giving full input/output visibility at every step with no extra instrumentation code.
 
 ![LangSmith trace showing Director OS graph execution with retrieve_evidence, build_draft, assemble_response, validate_response nodes](docs/images/langsmith-trace.png)
 
@@ -377,14 +382,14 @@ LANGSMITH_API_KEY=<your key>
 
 | Layer | Model | Workload |
 |---|---|---|
-| Local inference | Ollama (`llama3.2`) | Routing, classification, low-stakes summarization — free, on-device, no API key |
-| Cloud synthesis | Claude Haiku | Structured output via tool use, MCP orchestration — cost-effective |
-| Premium synthesis | Claude Sonnet / Opus | Complex or high-stakes runs — on demand |
+| Local inference | Ollama (`llama3.2`) | Routing, classification, low-stakes summarization; free, on-device, no API key |
+| Cloud synthesis | Claude Haiku | Structured output via tool use, MCP orchestration; cost-effective |
+| Premium synthesis | Claude Sonnet / Opus | Complex or high-stakes runs, on demand |
 
-All providers implement the same interface. Switching is a single field change on the request — no workflow logic changes required.
+All providers implement the same interface. Switching is a single field change on the request; no workflow logic changes required.
 
 ```bash
-# Ollama — no API key required
+# Ollama (no API key required)
 curl -X POST http://127.0.0.1:8000/director-os/weekly-update \
   -H "Content-Type: application/json" \
   -d '{
@@ -404,14 +409,14 @@ curl -X POST http://127.0.0.1:8000/director-os/weekly-update \
 | Language | Python 3.11+ |
 | API | FastAPI + Pydantic |
 | Workflow orchestration | LangGraph |
-| LLM synthesis (cloud) | Claude — tool use, prompt caching |
+| LLM synthesis (cloud) | Claude: tool use, prompt caching |
 | LLM inference (local) | Ollama (`llama3.2`, `nomic-embed-text`) |
 | In-process MCP loop | `packages/shared/mcp/` |
 | Standalone MCP server | `apps/mcp/server.py` |
 | Semantic retrieval | ChromaDB + `nomic-embed-text` embeddings |
-| Observability | LangSmith — `@traceable` on all 4 domain graphs, node-level traces |
-| Evaluation | Per-domain harness — keyword, semantic, and cloud paths; results committed |
-| CI/CD | GitHub Actions — lint, test, evals on every PR; no API keys required |
+| Observability | LangSmith: `@traceable` on all 4 domain graphs, node-level traces |
+| Evaluation | Per-domain harness: keyword, semantic, and cloud paths; results committed |
+| CI/CD | GitHub Actions: lint, test, evals on every PR; no API keys required |
 
 See [SHOWCASE.md](SHOWCASE.md) for a full mapping of how each tool is used, which features are exercised, and where each integration lives in the codebase.
 
@@ -419,6 +424,6 @@ See [SHOWCASE.md](SHOWCASE.md) for a full mapping of how each tool is used, whic
 
 ## Why this exists
 
-Technical leaders operate across fragmented systems — notes, roadmap docs, meeting prep, hiring pipelines — and spend significant time each week synthesizing that information into structured output for stakeholders. AI-OS automates that synthesis while keeping every output traceable to the source.
+Technical leaders operate across fragmented systems (notes, roadmap docs, meeting prep, hiring pipelines) and spend significant time each week synthesizing that information into structured output for stakeholders. AI-OS automates that synthesis while keeping every output traceable to the source.
 
-It is also a design artifact: a reference implementation for how production AI belongs in enterprise workflows. Provider abstraction that survives a model swap. MCP tool integration in two patterns. An evaluation framework that tests failure modes, not just happy paths. Observability that ships with the system. Deployment patterns that survive contact with real InfoSec requirements. The architecture is designed to be adapted — each layer is independently swappable for the kind of environment customization that enterprise AI deployment requires.
+It is also a design artifact: a reference implementation for how production AI belongs in enterprise workflows. Provider abstraction that survives a model swap. MCP tool integration in two patterns. An evaluation framework that tests failure modes, not just happy paths. Observability that ships with the system. Deployment patterns that survive contact with real InfoSec requirements. The architecture is designed to be adapted: each layer is independently swappable for the kind of environment customization that enterprise AI deployment requires.
